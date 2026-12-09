@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, Response } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
@@ -6,20 +6,24 @@ import { validate } from "../middleware/validate.js";
 import { AppError } from "../utils/errors.js";
 import { createToken } from "../utils/token.js";
 import { requireAuth } from "../middleware/auth.js";
+import { getCookieOptions } from "../config.js";
 
 const router = Router();
 
 const registerSchema = z.object({
   name: z.string().trim().min(2).max(100),
   username: z.string().trim().min(3).max(100).regex(/^[A-Za-z0-9_]+$/),
-  email: z.string().trim().toLowerCase().email().max(255),
-  password: z.string().min(8).max(100)
+  email: z.string().trim().toLowerCase().pipe(z.email().max(255)),
+  password: z.string().min(8).max(72) // bcrypt ignores everything past 72 bytes
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: z.string().trim().toLowerCase().pipe(z.email()),
   password: z.string().min(1).max(100)
 });
+
+// Used to keep login timing constant when the email does not exist.
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
 function safeUser(row: any) {
   return {
@@ -32,13 +36,10 @@ function safeUser(row: any) {
   };
 }
 
-function setAuthCookie(res: any, token: string) {
-  res.cookie("aast_token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    maxAge: 2 * 60 * 60 * 1000
-  });
+const COOKIE_MAX_AGE = 2 * 60 * 60 * 1000;
+
+function setAuthCookie(res: Response, token: string) {
+  res.cookie("aast_token", token, { ...getCookieOptions(), maxAge: COOKIE_MAX_AGE });
 }
 
 router.post("/register", validate(registerSchema), async (req, res, next) => {
@@ -61,7 +62,9 @@ router.post("/register", validate(registerSchema), async (req, res, next) => {
     const user = result.rows[0];
     setAuthCookie(res, await createToken(user.id, user.role));
     return res.status(201).json({ user: safeUser(user) });
-  } catch (err) {
+  } catch (err: any) {
+    // Two simultaneous registrations can both pass the SELECT above.
+    if (err?.code === "23505") return next(new AppError("Email or username already exists.", 409));
     next(err);
   }
 });
@@ -69,12 +72,15 @@ router.post("/register", validate(registerSchema), async (req, res, next) => {
 router.post("/login", validate(loginSchema), async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    const result = await pool.query("SELECT * FROM users WHERE email = $1 LIMIT 1", [email]);
-    if (!result.rowCount) throw new AppError("Invalid email or password.", 401);
+    const result = await pool.query(
+      `SELECT id, name, username, email, role, created_at, password_hash
+       FROM users WHERE email = $1 LIMIT 1`,
+      [email]
+    );
 
     const user = result.rows[0];
-    const valid = await bcrypt.compare(password, user.password_hash);
-    if (!valid) throw new AppError("Invalid email or password.", 401);
+    const valid = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !valid) throw new AppError("Invalid email or password.", 401);
 
     setAuthCookie(res, await createToken(user.id, user.role));
     return res.json({ user: safeUser(user) });
@@ -98,7 +104,9 @@ router.get("/me", requireAuth, async (_req, res, next) => {
 });
 
 router.post("/logout", (_req, res) => {
-  res.clearCookie("aast_token");
+  // Must use the same attributes as when the cookie was set, otherwise
+  // browsers keep SameSite=None; Secure cookies.
+  res.clearCookie("aast_token", getCookieOptions());
   res.json({ message: "Logged out successfully." });
 });
 

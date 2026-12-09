@@ -4,16 +4,17 @@ import { pool } from "../db/pool.js";
 import { validate } from "../middleware/validate.js";
 import { allowRoles, requireAuth } from "../middleware/auth.js";
 import { AppError } from "../utils/errors.js";
+import { uuid, httpUrl } from "../utils/schemas.js";
 
 const router = Router();
 
 const itemSchema = z.object({
-  restaurant_id: z.string().uuid(),
+  restaurant_id: uuid(),
   name: z.string().trim().min(1).max(150),
   description: z.string().trim().max(2000).optional(),
   price: z.number().nonnegative(),
   category: z.string().trim().max(100).optional(),
-  image_url: z.string().url().max(2000).optional(),
+  image_url: httpUrl().optional(),
   is_available: z.boolean().optional()
 });
 
@@ -42,12 +43,30 @@ router.get("/", async (_req, res, next) => {
 
 router.get("/restaurant/:restaurantId", async (req, res, next) => {
   try {
-    const restaurantId = z.string().uuid().parse(req.params.restaurantId);
+    const restaurantId = uuid().parse(req.params.restaurantId);
     const result = await pool.query(
       `SELECT id, restaurant_id, name, description, price, category, image_url,
               is_available, created_at
        FROM menu_items
        WHERE restaurant_id = $1 AND is_available = TRUE
+       ORDER BY category NULLS LAST, name`,
+      [restaurantId]
+    );
+    res.json({ menu_items: result.rows });
+  } catch (err) { next(err); }
+});
+
+// Vendors need to see unavailable items too, otherwise they could never
+// re-enable something they switched off.
+router.get("/restaurant/:restaurantId/manage", requireAuth, allowRoles("vendor"), async (req, res, next) => {
+  try {
+    const restaurantId = uuid().parse(req.params.restaurantId);
+    await checkOwnership(res.locals.user.id, restaurantId);
+    const result = await pool.query(
+      `SELECT id, restaurant_id, name, description, price, category, image_url,
+              is_available, created_at
+       FROM menu_items
+       WHERE restaurant_id = $1
        ORDER BY category NULLS LAST, name`,
       [restaurantId]
     );
@@ -73,7 +92,7 @@ router.post("/", requireAuth, allowRoles("vendor"), validate(itemSchema), async 
 
 router.patch("/:id", requireAuth, allowRoles("vendor"), validate(updateSchema), async (req, res, next) => {
   try {
-    const id = z.string().uuid().parse(req.params.id);
+    const id = uuid().parse(req.params.id);
     const existing = await pool.query(
       `SELECT m.*, r.owner_user_id
        FROM menu_items m

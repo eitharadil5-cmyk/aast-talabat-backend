@@ -83,6 +83,24 @@ test("unknown route returns JSON 404", async () => {
   assert.equal(r.json.error, "Route not found.");
 });
 
+test("client-side routes get the app shell, /api misses stay JSON", async () => {
+  const page = await call("GET", "/login", undefined, undefined, "");
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(page.text, /<html/i);
+  const asset = await call("GET", "/assets/missing-file.js", undefined, undefined, "");
+  assert.equal(asset.status, 404); // a missing script must never come back as HTML
+  assert.doesNotMatch(asset.text, /<html/i);
+  const miss = await call("GET", "/api/definitely-missing", undefined, undefined, "");
+  assert.equal(miss.status, 404);
+  assert.equal(miss.json.error, "Route not found.");
+});
+
+test("requests from the app's own origin are trusted even if FRONTEND_URL differs", async () => {
+  const r = await call("POST", "/api/auth/logout", {}, undefined, base);
+  assert.equal(r.status, 200);
+});
+
 test("malformed JSON returns 400, not 500", async () => {
   const res = await fetch(base + "/api/auth/login", {
     method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: "{bad"

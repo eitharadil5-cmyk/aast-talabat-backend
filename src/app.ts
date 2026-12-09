@@ -6,6 +6,7 @@ import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { isOriginAllowed } from "./config.js";
 import { pool } from "./db/pool.js";
 import { errorHandler, notFoundHandler } from "./utils/errors.js";
+import { serveSpa } from "./spa-handler.js";
 import { requireTrustedOrigin } from "./middleware/origin.js";
 import authRoutes from "./routes/auth.routes.js";
 import restaurantRoutes from "./routes/restaurant.routes.js";
@@ -26,7 +27,13 @@ const app = express();
 // the proxy's IP and the rate limiter below would throttle all users together.
 app.set("trust proxy", 1);
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    // useDefaults keeps helmet's strict policy; only allow vendor-supplied https images on top.
+    useDefaults: true,
+    directives: { "img-src": ["'self'", "data:", "https:"] }
+  }
+}));
 app.use(cors({
   origin: (origin, callback) => callback(null, isOriginAllowed(origin)),
   credentials: true
@@ -59,7 +66,7 @@ const registerLimiter = rateLimit({
   message: limiterMessage
 });
 
-app.get(["/", "/api"], (_req, res) => {
+app.get("/api", (_req, res) => {
   res.json({ name: "aast-talabat-backend", status: "ok" });
 });
 
@@ -86,6 +93,9 @@ app.use("/api/menu-items", menuRoutes);
 app.use("/api/pickup-points", pickupRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/profile", profileRoutes);
+
+// Website: static files and client-side routes (/login, /cart, ...) for any non-API GET.
+app.get(/^\/(?!api(?:\/|$)).*/, serveSpa);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -2,7 +2,7 @@ import express from "express";
 import cors from "cors";
 import * as helmetModule from "helmet";
 import cookieParser from "cookie-parser";
-import { rateLimit } from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { isOriginAllowed } from "./config.js";
 import { pool } from "./db/pool.js";
 import { errorHandler, notFoundHandler } from "./utils/errors.js";
@@ -35,12 +35,28 @@ app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(requireTrustedOrigin);
 
-const authLimiter = rateLimit({
+const limiterMessage = { error: "Too many attempts. Please try again later." };
+
+// Keyed by IP *and* email: when the frontend proxies /api to this backend, many
+// users can appear to share one IP, so an IP-only key would throttle everyone.
+const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: "Too many attempts. Please try again later." }
+  message: limiterMessage,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    return `${ipKeyGenerator(req.ip ?? "")}|${email}`;
+  }
+});
+
+const registerLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: limiterMessage
 });
 
 app.get(["/", "/api"], (_req, res) => {
@@ -62,8 +78,8 @@ app.get("/api/health/db", async (_req, res) => {
   }
 });
 
-app.use("/api/auth/login", authLimiter);
-app.use("/api/auth/register", authLimiter);
+app.use("/api/auth/login", loginLimiter);
+app.use("/api/auth/register", registerLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/menu-items", menuRoutes);

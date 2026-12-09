@@ -70,13 +70,38 @@ CREATE TABLE IF NOT EXISTS order_items (
 );
 
 -- ------------------------------------------- columns the backend needs (upgrade)
-ALTER TABLE users       ADD COLUMN IF NOT EXISTS username VARCHAR(100);
-ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS owner_user_id UUID
-    REFERENCES users(id) ON DELETE SET NULL;
-ALTER TABLE orders      ADD COLUMN IF NOT EXISTS pickup_point_id UUID
-    REFERENCES pickup_points(id) ON DELETE RESTRICT;
-ALTER TABLE orders      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-ALTER TABLE orders      ADD COLUMN IF NOT EXISTS delivery_notes TEXT;
+-- CREATE TABLE IF NOT EXISTS above skips tables that already exist, so add every column the API
+-- uses. Each statement is a no-op when the column is already there.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username      VARCHAR(100);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role          VARCHAR(20) NOT NULL DEFAULT 'student';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS type          VARCHAR(20) NOT NULL DEFAULT 'restaurant';
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS description   TEXT;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS location      VARCHAR(255);
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS is_active     BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS owner_user_id UUID REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS description  TEXT;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS category     VARCHAR(100);
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS image_url    TEXT;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS is_available BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE pickup_points ADD COLUMN IF NOT EXISTS description TEXT;
+ALTER TABLE pickup_points ADD COLUMN IF NOT EXISTS is_active   BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE pickup_points ADD COLUMN IF NOT EXISTS created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_type      VARCHAR(20) NOT NULL DEFAULT 'food';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_point    VARCHAR(255);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS pickup_point_id UUID REFERENCES pickup_points(id) ON DELETE RESTRICT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS status          VARCHAR(30) NOT NULL DEFAULT 'pending';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS total_amount    NUMERIC(10,2) NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_notes  TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 -- Back-fill usernames for pre-existing users (unique even for duplicate names).

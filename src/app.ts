@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { isOriginAllowed } from "./config.js";
 import { pool } from "./db/pool.js";
+import { checkSchema } from "./db/schema-check.js";
 import { errorHandler, notFoundHandler } from "./utils/errors.js";
 import { serveSpa } from "./spa-handler.js";
 import { requireTrustedOrigin } from "./middleware/origin.js";
@@ -81,6 +82,17 @@ app.get("/api/health/db", async (_req, res) => {
     res.json({ status: "ok", database: "connected" });
   } catch (err) {
     console.error("Database health check failed:", (err as Error).message);
+    res.status(503).json({ status: "error", database: "unreachable" });
+  }
+});
+
+// Lists any table/column the API needs but the database lacks (fix: run supabase-migration.sql).
+app.get("/api/health/schema", async (_req, res) => {
+  try {
+    const report = await checkSchema();
+    res.status(report.ok ? 200 : 503).json({ status: report.ok ? "ok" : "schema_mismatch", missing: report.missing });
+  } catch (err) {
+    console.error("Schema health check failed:", (err as Error).message);
     res.status(503).json({ status: "error", database: "unreachable" });
   }
 });

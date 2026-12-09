@@ -8,8 +8,10 @@ Express 5 + TypeScript API, deployed on Vercel (serverless) with a Supabase Post
    [`supabase-migration.sql`](supabase-migration.sql) and run it once.
    It is idempotent: it works on an empty project and on an existing AAST Talabat database,
    and can be re-run safely.
-2. **Vercel** - *Add New -> Project -> Import* this repository. No framework/build settings
-   need changing (`vercel.json` handles routing and output).
+2. **Vercel** - *Add New -> Project -> Import* this repository. Vercel detects it as an
+   Express app and uses `src/app.ts` as the entrypoint. Leave the framework preset, build
+   command and output directory at their defaults. Do not add a `vercel.json`, an `api/`
+   folder or a `public/` folder - they conflict with the Express preset.
 3. **Environment variables** (Project -> Settings -> Environment Variables):
 
    | Name | Value |

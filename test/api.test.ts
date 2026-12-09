@@ -77,6 +77,12 @@ test("health + db health", async () => {
   assert.equal(r.json.database, "connected");
 });
 
+test("schema health reports a matching database", async () => {
+  const r = await call("GET", "/api/health/schema");
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { status: "ok", missing: {} });
+});
+
 test("unknown route returns JSON 404", async () => {
   const r = await call("GET", "/api/nope");
   assert.equal(r.status, 404);

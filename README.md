@@ -11,11 +11,15 @@ is the API - same domain, so login cookies just work and no CORS setup is needed
 
 ## Deploy (Vercel + Supabase)
 
-### 1. Database
-In Supabase open *SQL Editor* and run, in this order:
-1. [`supabase-migration.sql`](supabase-migration.sql) - tables, constraints, security. Idempotent.
-2. [`supabase-seed.sql`](supabase-seed.sql) - the 6 campus restaurants, their 80 menu items and
-   5 pickup points. Idempotent. Skip it if you will enter your own data.
+### 1. Database (one step)
+In Supabase open *SQL Editor*, paste the whole of [`supabase-reset-and-setup.sql`](supabase-reset-and-setup.sql)
+and run it once. **It deletes the app's six tables and all their data**, rebuilds them to match the code,
+and loads the 6 campus restaurants, 80 menu items and 5 pickup points - all in one transaction.
+Other tables and Supabase Auth are untouched. Afterwards `https://<your-app>.vercel.app/api/health/schema`
+should return `{"status":"ok"}` (if it lists missing columns, the database does not match the code).
+
+Keeping existing data instead? Run [`supabase-migration.sql`](supabase-migration.sql) (adds anything missing)
+and optionally [`supabase-seed.sql`](supabase-seed.sql). Both are idempotent.
 
 ### 2. Vercel
 *Add New -> Project -> Import* this repository. Leave **Root Directory** as `./` and the framework,

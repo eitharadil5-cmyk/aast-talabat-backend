@@ -7,7 +7,12 @@ import { extname, join, relative, sep } from "node:path";
 
 const run = (cmd) => execSync(cmd, { stdio: "inherit" });
 
-if (!existsSync("frontend/node_modules")) run("npm --prefix frontend ci"); // clean CI machines (Vercel)
+// Vercel builds with NODE_ENV=production, which makes npm skip devDependencies - but the frontend
+// build needs vite and the type packages. Always include them, and always do a clean install on CI
+// (a restored build cache could otherwise bring back a production-only node_modules).
+if (process.env.VERCEL || process.env.CI || !existsSync("frontend/node_modules")) {
+  run("npm --prefix frontend ci --include=dev");
+}
 run("npm --prefix frontend run build");
 
 const DIST = "frontend/dist";

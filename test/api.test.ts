@@ -48,7 +48,7 @@ before(async () => {
   pgServer = new PGLiteSocketServer({ db, port: PG_PORT, host: "127.0.0.1" });
   await pgServer.start();
 
-  const { default: app } = await import("../api/index.js");
+  const { default: app } = await import("../src/app.js");
   ({ closePool } = await import("../src/db/pool.js"));
   http = app.listen(0);
   base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;

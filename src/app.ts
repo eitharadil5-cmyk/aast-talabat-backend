@@ -1,8 +1,8 @@
 import express from "express";
 import cors from "cors";
-import helmet from "helmet";
+import * as helmetModule from "helmet";
 import cookieParser from "cookie-parser";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { isOriginAllowed } from "./config.js";
 import { pool } from "./db/pool.js";
 import { errorHandler, notFoundHandler } from "./utils/errors.js";
@@ -13,6 +13,12 @@ import menuRoutes from "./routes/menu.routes.js";
 import pickupRoutes from "./routes/pickup.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import profileRoutes from "./routes/profile.routes.js";
+
+// helmet's default export is typed differently depending on the TypeScript
+// module mode (Vercel compiles differently from local tsc), so resolve it
+// defensively. At runtime both shapes resolve to the same function.
+const helmet: (options?: unknown) => express.RequestHandler =
+  (helmetModule as any).default?.default ?? (helmetModule as any).default ?? (helmetModule as any);
 
 const app = express();
 

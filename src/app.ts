@@ -3,7 +3,10 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
-import { errorHandler } from "./utils/errors.js";
+import { isOriginAllowed } from "./config.js";
+import { pool } from "./db/pool.js";
+import { errorHandler, notFoundHandler } from "./utils/errors.js";
+import { requireTrustedOrigin } from "./middleware/origin.js";
 import authRoutes from "./routes/auth.routes.js";
 import restaurantRoutes from "./routes/restaurant.routes.js";
 import menuRoutes from "./routes/menu.routes.js";
@@ -13,26 +16,48 @@ import profileRoutes from "./routes/profile.routes.js";
 
 const app = express();
 
+// Vercel (and most hosts) sit behind a proxy. Without this every client shares
+// the proxy's IP and the rate limiter below would throttle all users together.
+app.set("trust proxy", 1);
+
 app.use(helmet());
 app.use(cors({
-  origin: process.env.FRONTEND_URL,
+  origin: (origin, callback) => callback(null, isOriginAllowed(origin)),
   credentials: true
 }));
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
+app.use(requireTrustedOrigin);
 
-const loginLimiter = rateLimit({
+const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Please try again later." }
+});
+
+app.get(["/", "/api"], (_req, res) => {
+  res.json({ name: "aast-talabat-backend", status: "ok" });
 });
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.use("/api/auth/login", loginLimiter);
+// Verifies the Vercel -> Supabase connection (DATABASE_URL, SSL, credentials).
+app.get("/api/health/db", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ status: "ok", database: "connected" });
+  } catch (err) {
+    console.error("Database health check failed:", (err as Error).message);
+    res.status(503).json({ status: "error", database: "unreachable" });
+  }
+});
+
+app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/register", authLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/menu-items", menuRoutes);
@@ -40,6 +65,7 @@ app.use("/api/pickup-points", pickupRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/profile", profileRoutes);
 
+app.use(notFoundHandler);
 app.use(errorHandler);
 
 export default app;

@@ -4,6 +4,7 @@ import { pool } from "../db/pool.js";
 import { validate } from "../middleware/validate.js";
 import { allowRoles, requireAuth } from "../middleware/auth.js";
 import { AppError } from "../utils/errors.js";
+import { uuid } from "../utils/schemas.js";
 
 const router = Router();
 
@@ -27,7 +28,7 @@ router.get("/", async (_req, res, next) => {
 
 router.get("/:id", async (req, res, next) => {
   try {
-    const id = z.string().uuid().parse(req.params.id);
+    const id = uuid().parse(req.params.id);
     const result = await pool.query(
       `SELECT id, name, type, description, location, is_active, created_at
        FROM restaurants WHERE id = $1`,

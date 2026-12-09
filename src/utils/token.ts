@@ -1,6 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-
-const secret = new TextEncoder().encode(process.env.JWT_SECRET);
+import { getJwtSecret } from "../config.js";
 
 export async function createToken(userId: string, role: string) {
   return new SignJWT({ role })
@@ -8,11 +7,11 @@ export async function createToken(userId: string, role: string) {
     .setSubject(userId)
     .setIssuedAt()
     .setExpirationTime("2h")
-    .sign(secret);
+    .sign(getJwtSecret());
 }
 
 export async function verifyToken(token: string) {
-  const { payload } = await jwtVerify(token, secret, {
+  const { payload } = await jwtVerify(token, getJwtSecret(), {
     algorithms: ["HS256"]
   });
   return payload;

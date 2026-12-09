@@ -4,28 +4,49 @@ import { pool } from "../db/pool.js";
 import { requireAuth, allowRoles } from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
 import { AppError } from "../utils/errors.js";
+import { uuid } from "../utils/schemas.js";
 
 const router = Router();
 
 const createOrderSchema = z.object({
-  restaurant_id: z.string().uuid(),
+  restaurant_id: uuid(),
   order_type: z.enum(["food", "pharmacy"]),
-  pickup_point_id: z.string().uuid(),
+  pickup_point_id: uuid(),
   delivery_notes: z.string().trim().max(1000).optional(),
   items: z.array(z.object({
-    menu_item_id: z.string().uuid(),
+    menu_item_id: uuid(),
     quantity: z.number().int().positive().max(50)
-  })).min(1)
+  })).min(1).max(100)
 });
 
 const statusSchema = z.object({
   status: z.enum(["pending", "confirmed", "preparing", "ready_for_pickup", "completed"])
 });
 
+const TRANSITIONS: Record<string, string[]> = {
+  pending: ["confirmed"],
+  confirmed: ["preparing"],
+  preparing: ["ready_for_pickup"],
+  ready_for_pickup: ["completed"],
+  completed: []
+};
+
+const money = (cents: number) => (cents / 100).toFixed(2);
+
 router.post("/", requireAuth, allowRoles("student", "staff"), validate(createOrderSchema), async (req, res, next) => {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     const { restaurant_id, order_type, pickup_point_id, delivery_notes, items } = req.body;
+
+    const ids: string[] = items.map((i: any) => i.menu_item_id);
+    if (new Set(ids).size !== ids.length) {
+      throw new AppError("Duplicate menu items are not allowed.");
+    }
+
+    // Everything is validated and written inside one transaction so prices and
+    // availability cannot change between the check and the insert.
+    await client.query("BEGIN");
 
     const restaurant = await client.query(
       "SELECT id, type, is_active FROM restaurants WHERE id = $1",
@@ -44,41 +65,38 @@ router.post("/", requireAuth, allowRoles("student", "staff"), validate(createOrd
     );
     if (!pickup.rowCount) throw new AppError("Pickup point is unavailable.", 400);
 
-    const ids = items.map((i: any) => i.menu_item_id);
-    if (new Set(ids).size !== ids.length) {
-      throw new AppError("Duplicate menu items are not allowed.");
-    }
-
     const menu = await client.query(
       `SELECT id, name, price, is_available
        FROM menu_items
-       WHERE restaurant_id = $1 AND id = ANY($2::uuid[])`,
+       WHERE restaurant_id = $1 AND id = ANY($2::uuid[])
+       FOR SHARE`,
       [restaurant_id, ids]
     );
-
     if (menu.rowCount !== items.length) {
       throw new AppError("One or more selected items are invalid.", 400);
     }
 
     const byId = new Map(menu.rows.map((m: any) => [m.id, m]));
-    let total = 0;
+    let totalCents = 0;
+    const itemIds: string[] = [];
+    const quantities: number[] = [];
+    const unitPrices: string[] = [];
+    const subtotals: string[] = [];
 
-    const preparedItems = items.map((item: any) => {
+    for (const item of items) {
       const dbItem = byId.get(item.menu_item_id);
       if (!dbItem.is_available) {
         throw new AppError(`${dbItem.name} is currently unavailable.`, 400);
       }
-      const subtotal = Number(dbItem.price) * item.quantity;
-      total += subtotal;
-      return {
-        menu_item_id: item.menu_item_id,
-        quantity: item.quantity,
-        unit_price: Number(dbItem.price),
-        subtotal
-      };
-    });
-
-    await client.query("BEGIN");
+      // Work in integer cents to avoid floating-point drift.
+      const unitCents = Math.round(Number(dbItem.price) * 100);
+      const lineCents = unitCents * item.quantity;
+      totalCents += lineCents;
+      itemIds.push(item.menu_item_id);
+      quantities.push(item.quantity);
+      unitPrices.push(money(unitCents));
+      subtotals.push(money(lineCents));
+    }
 
     const orderResult = await client.query(
       `INSERT INTO orders
@@ -93,58 +111,53 @@ router.post("/", requireAuth, allowRoles("student", "staff"), validate(createOrd
         order_type,
         pickup_point_id,
         pickup_point_id,
-        total.toFixed(2),
+        money(totalCents),
         delivery_notes ?? null
       ]
     );
-
     const order = orderResult.rows[0];
 
-    for (const item of preparedItems) {
-      await client.query(
-        `INSERT INTO order_items
-         (order_id, menu_item_id, quantity, unit_price, subtotal)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [order.id, item.menu_item_id, item.quantity, item.unit_price, item.subtotal]
-      );
-    }
+    await client.query(
+      `INSERT INTO order_items (order_id, menu_item_id, quantity, unit_price, subtotal)
+       SELECT $1, t.menu_item_id, t.quantity, t.unit_price, t.subtotal
+       FROM unnest($2::uuid[], $3::int[], $4::numeric[], $5::numeric[])
+            AS t(menu_item_id, quantity, unit_price, subtotal)`,
+      [order.id, itemIds, quantities, unitPrices, subtotals]
+    );
 
     await client.query("COMMIT");
     res.status(201).json({ order });
   } catch (err) {
-    try { await client.query("ROLLBACK"); } catch {}
+    try { await client?.query("ROLLBACK"); } catch { /* connection may be gone */ }
     next(err);
   } finally {
-    client.release();
+    client?.release();
   }
 });
 
 router.get("/", requireAuth, async (_req, res, next) => {
   try {
     const user = res.locals.user;
+    const select = `SELECT o.id, o.user_id, o.restaurant_id, r.name AS restaurant_name,
+                o.order_type, o.pickup_point_id, p.name AS pickup_point_name,
+                o.status, o.total_amount, o.delivery_notes, o.created_at
+         FROM orders o
+         JOIN restaurants r ON r.id = o.restaurant_id
+         LEFT JOIN pickup_points p ON p.id = o.pickup_point_id`;
 
     let result;
     if (user.role === "vendor") {
       result = await pool.query(
-        `SELECT o.id, o.user_id, o.restaurant_id, r.name AS restaurant_name,
-                o.order_type, o.pickup_point_id, o.status, o.total_amount,
-                o.created_at
-         FROM orders o
-         JOIN restaurants r ON r.id = o.restaurant_id
-         WHERE r.owner_user_id = $1
-         ORDER BY o.created_at DESC`,
+        `${select} WHERE r.owner_user_id = $1 ORDER BY o.created_at DESC LIMIT 200`,
         [user.id]
       );
+    } else if (user.role === "staff") {
+      // Staff run pickup points and may update any order's status,
+      // so they need to see all orders.
+      result = await pool.query(`${select} ORDER BY o.created_at DESC LIMIT 200`);
     } else {
       result = await pool.query(
-        `SELECT o.id, o.restaurant_id, r.name AS restaurant_name,
-                o.order_type, o.pickup_point_id, p.name AS pickup_point_name,
-                o.status, o.total_amount, o.created_at
-         FROM orders o
-         JOIN restaurants r ON r.id = o.restaurant_id
-         LEFT JOIN pickup_points p ON p.id = o.pickup_point_id
-         WHERE o.user_id = $1
-         ORDER BY o.created_at DESC`,
+        `${select} WHERE o.user_id = $1 ORDER BY o.created_at DESC LIMIT 200`,
         [user.id]
       );
     }
@@ -155,9 +168,9 @@ router.get("/", requireAuth, async (_req, res, next) => {
 
 router.get("/:id", requireAuth, async (req, res, next) => {
   try {
-    const id = z.string().uuid().parse(req.params.id);
+    const id = uuid().parse(req.params.id);
     const order = await pool.query(
-      `SELECT o.*, r.name AS restaurant_name, p.name AS pickup_point_name
+      `SELECT o.*, r.name AS restaurant_name, r.owner_user_id, p.name AS pickup_point_name
        FROM orders o
        JOIN restaurants r ON r.id = o.restaurant_id
        LEFT JOIN pickup_points p ON p.id = o.pickup_point_id
@@ -166,18 +179,14 @@ router.get("/:id", requireAuth, async (req, res, next) => {
     );
     if (!order.rowCount) throw new AppError("Order not found.", 404);
 
-    const row = order.rows[0];
+    const { owner_user_id, ...row } = order.rows[0];
     const user = res.locals.user;
-    if (user.role !== "vendor" && row.user_id !== user.id) {
-      throw new AppError("You do not have access to this order.", 403);
-    }
-    if (user.role === "vendor") {
-      const owner = await pool.query(
-        "SELECT 1 FROM restaurants WHERE id = $1 AND owner_user_id = $2",
-        [row.restaurant_id, user.id]
-      );
-      if (!owner.rowCount) throw new AppError("You do not have access to this order.", 403);
-    }
+
+    const allowed =
+      user.role === "staff" ||
+      (user.role === "vendor" && owner_user_id === user.id) ||
+      row.user_id === user.id;
+    if (!allowed) throw new AppError("You do not have access to this order.", 403);
 
     const items = await pool.query(
       `SELECT oi.id, oi.menu_item_id, m.name, oi.quantity,
@@ -185,7 +194,7 @@ router.get("/:id", requireAuth, async (req, res, next) => {
        FROM order_items oi
        JOIN menu_items m ON m.id = oi.menu_item_id
        WHERE oi.order_id = $1
-       ORDER BY oi.created_at`,
+       ORDER BY m.name`,
       [id]
     );
 
@@ -195,11 +204,11 @@ router.get("/:id", requireAuth, async (req, res, next) => {
 
 router.patch("/:id/status", requireAuth, allowRoles("vendor", "staff"), validate(statusSchema), async (req, res, next) => {
   try {
-    const id = z.string().uuid().parse(req.params.id);
+    const id = uuid().parse(req.params.id);
     const { status } = req.body;
 
     const order = await pool.query(
-      `SELECT o.id, o.restaurant_id, o.status, r.owner_user_id
+      `SELECT o.id, o.status, r.owner_user_id
        FROM orders o JOIN restaurants r ON r.id = o.restaurant_id
        WHERE o.id = $1`,
       [id]
@@ -213,27 +222,20 @@ router.patch("/:id/status", requireAuth, allowRoles("vendor", "staff"), validate
       throw new AppError("You do not manage this order.", 403);
     }
 
-    const transitions: Record<string, string[]> = {
-      pending: ["confirmed"],
-      confirmed: ["preparing"],
-      preparing: ["ready_for_pickup"],
-      ready_for_pickup: ["completed"],
-      completed: []
-    };
-
-    if (!transitions[order.rows[0].status]?.includes(status)) {
-      throw new AppError(
-        `Invalid status transition from ${order.rows[0].status} to ${status}.`,
-        400
-      );
+    const current = order.rows[0].status;
+    if (!TRANSITIONS[current]?.includes(status)) {
+      throw new AppError(`Invalid status transition from ${current} to ${status}.`, 400);
     }
 
+    // Guarding on the current status makes the transition atomic: two
+    // concurrent requests cannot both advance the same order.
     const result = await pool.query(
       `UPDATE orders SET status = $1, updated_at = NOW()
-       WHERE id = $2
+       WHERE id = $2 AND status = $3
        RETURNING id, status, updated_at`,
-      [status, id]
+      [status, id, current]
     );
+    if (!result.rowCount) throw new AppError("Order status changed, please retry.", 409);
     res.json({ order: result.rows[0] });
   } catch (err) { next(err); }
 });

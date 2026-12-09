@@ -4,10 +4,10 @@ Express 5 + TypeScript API, deployed on Vercel (serverless) with a Supabase Post
 
 ## Project layout
 
-| Folder | What | Deployed as |
-|--------|------|-------------|
-| repo root (`src/`) | Express API | Vercel project #1 (backend) |
-| `frontend/` | React web app (the AAST Talabat UI) | Vercel project #2 (frontend) |
+One repository, **one Vercel project**: the Express API (`src/`) also serves the website. During the
+build, `scripts/build-frontend.mjs` compiles the React app in `frontend/` and embeds it into the API
+function, so `https://<your-app>.vercel.app/` is the website and `https://<your-app>.vercel.app/api/...`
+is the API - same domain, so login cookies just work and no CORS setup is needed.
 
 ## Deploy (Vercel + Supabase)
 
@@ -15,36 +15,26 @@ Express 5 + TypeScript API, deployed on Vercel (serverless) with a Supabase Post
 In Supabase open *SQL Editor* and run, in this order:
 1. [`supabase-migration.sql`](supabase-migration.sql) - tables, constraints, security. Idempotent.
 2. [`supabase-seed.sql`](supabase-seed.sql) - the 6 campus restaurants, their 80 menu items and
-   5 pickup points. Idempotent (re-running adds nothing twice). Skip it if you will enter your
-   own data.
+   5 pickup points. Idempotent. Skip it if you will enter your own data.
 
-### 2. Backend (Vercel project #1)
-*Add New -> Project -> Import* this repository, **Root Directory: `./`**. Vercel detects Express and
-uses `src/app.ts`. Leave framework, build command and output directory at their defaults. Do not add a
-`vercel.json`, `api/` or `public/` folder at the root - they conflict with the Express preset.
+### 2. Vercel
+*Add New -> Project -> Import* this repository. Leave **Root Directory** as `./` and the framework,
+build command and output directory at their defaults (Vercel detects Express and runs `npm run build`).
+Do not add a `vercel.json`, `api/` or `public/` folder at the root - they conflict with the Express preset.
 
-Environment variables:
+Environment variables (only two are required):
 
 | Name | Value |
 |------|-------|
 | `DATABASE_URL` | Supabase **Transaction pooler** string (port `6543`) |
 | `JWT_SECRET` | random string, 32+ characters |
-| `FRONTEND_URL` | the **frontend's** URL from step 3, e.g. `https://aast-talabat.vercel.app` (comma-separate several) |
 
-Check `https://<backend>.vercel.app/api/health/db` -> `{"status":"ok","database":"connected"}`.
-Passwords containing `@ : / # ?` must be URL-encoded inside `DATABASE_URL`.
+Deploy, then check:
+- `https://<your-app>.vercel.app/` shows the AAST Talabat website
+- `https://<your-app>.vercel.app/api/health/db` shows `{"status":"ok","database":"connected"}`
 
-### 3. Frontend (Vercel project #2)
-*Add New -> Project -> Import* the **same** repository, but set **Root Directory: `frontend`**.
-Framework is detected as Vite; no environment variables are needed.
-
-`frontend/vercel.json` forwards `/api/*` to the backend, so the browser only ever talks to one
-domain (login cookies stay first-party, no CORS problems). If your backend URL is not
-`https://aast-talabat-backend.vercel.app`, edit the `destination` in `frontend/vercel.json`.
-
-After the frontend has a URL, put it in the backend's `FRONTEND_URL` and **redeploy the backend**
-(env vars only apply to new deployments). Until then, sign-in and ordering from the frontend
-return "Origin not allowed".
+Passwords containing `@ : / # ?` must be URL-encoded inside `DATABASE_URL`. After changing an env var,
+**redeploy** - variables only apply to new deployments.
 
 ## Roles
 
@@ -61,8 +51,8 @@ Fastest way - no Supabase needed (in-memory database with the schema, seed data 
 
 ```bash
 npm install
-npm run dev:local                      # API on http://localhost:3000
-cd frontend && npm install && npm run dev   # UI on http://localhost:5173
+npm run dev:local                           # API on http://localhost:3000
+cd frontend && npm install && npm run dev   # website on http://localhost:5173 (proxies /api)
 ```
 
 Demo logins (password `password123`): `student@local.test`, `vendor@local.test`, `staff@local.test`.
@@ -101,5 +91,5 @@ Auth is an HttpOnly cookie (`aast_token`). The frontend must send requests with
 
 - The login/register rate limit is in-memory per serverless instance (login is keyed by IP + email);
   it slows brute force but is not a global limit. Use Vercel Firewall / Upstash for a hard limit.
-- Always reach the API through the frontend's `/api` proxy. Calling the backend domain directly from a
-  different domain uses `SameSite=None` cookies, which Safari blocks as third-party cookies.
+- Hosting the website on a different domain than the API is possible (set `FRONTEND_URL`), but cookies
+  then become third-party, which Safari blocks. Keeping both on one domain avoids that.

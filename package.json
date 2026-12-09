@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc --noEmit",
+    "dev:local": "tsx scripts/local-dev.ts",
     "start": "tsx src/server.ts",
     "test": "tsx --test test/api.test.ts"
   },

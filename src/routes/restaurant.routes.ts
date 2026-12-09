@@ -26,6 +26,19 @@ router.get("/", async (_req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Restaurants owned by the signed-in vendor, including inactive ones.
+// Must be declared before "/:id" so "mine" is not parsed as an id.
+router.get("/mine", requireAuth, allowRoles("vendor"), async (_req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, name, type, description, location, is_active, created_at
+       FROM restaurants WHERE owner_user_id = $1 ORDER BY created_at DESC`,
+      [res.locals.user.id]
+    );
+    res.json({ restaurants: result.rows });
+  } catch (err) { next(err); }
+});
+
 router.get("/:id", async (req, res, next) => {
   try {
     const id = uuid().parse(req.params.id);

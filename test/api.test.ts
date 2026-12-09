@@ -129,6 +129,16 @@ test("login works, wrong password and unknown email give same 401", async () => 
   assert.equal(wrong.json.error, unknown.json.error);
 });
 
+test("login rate limit is per email, so one locked account does not block others", async () => {
+  let last = 0;
+  for (let i = 0; i < 12; i++) {
+    last = (await call("POST", "/api/auth/login", { email: "victim@example.com", password: "wrong-password" })).status;
+  }
+  assert.equal(last, 429);
+  const other = await call("POST", "/api/auth/login", { email: "sara@example.com", password: "password123" });
+  assert.equal(other.status, 200);
+});
+
 test("/me requires auth and returns the user", async () => {
   assert.equal((await call("GET", "/api/auth/me")).status, 401);
   const r = await call("GET", "/api/auth/me", undefined, studentCookie);
@@ -176,6 +186,9 @@ test("vendor creates restaurant + menu item; staff creates pickup point", async 
   pickupId = pp.json.pickup_point.id;
 
   assert.equal((await call("GET", "/api/restaurants")).json.restaurants.length, 1);
+  const mine = await call("GET", "/api/restaurants/mine", undefined, vendorCookie);
+  assert.equal(mine.json.restaurants.length, 1);
+  assert.equal((await call("GET", "/api/restaurants/mine", undefined, studentCookie)).status, 403);
   assert.equal((await call("GET", `/api/menu-items/restaurant/${restaurantId}`)).json.menu_items.length, 1);
   assert.equal((await call("GET", "/api/pickup-points")).json.pickup_points.length, 1);
 });

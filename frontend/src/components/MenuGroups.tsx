@@ -11,7 +11,7 @@ export function groupByCategory(items: MenuItem[]) {
   return [...map.entries()];
 }
 
-/** Renders items under category headings. `action` renders the right-hand controls. */
+/** Renders menu items using text and CSS only; no external image assets. */
 export function MenuGroups({ items, action, headingClass = "" }: {
   items: MenuItem[];
   action?: (item: MenuItem) => ReactNode;
@@ -23,9 +23,9 @@ export function MenuGroups({ items, action, headingClass = "" }: {
         <div className="menu-section" key={cat}>
           <h3 className={headingClass}>{cat}</h3>
           {list.map((it) => (
-            <div className="item" key={it.id}>
-              {it.image_url && <img className="img" src={it.image_url} alt="" loading="lazy" />}
-              <div style={{ flex: 1 }}>
+            <div className="item menu-item-row" key={it.id}>
+              <div className="menu-item-mark" aria-hidden="true">✦</div>
+              <div className="menu-item-copy">
                 <strong>{it.name}</strong>
                 {it.description && <div className="small">{it.description}</div>}
                 <div className="price">{money(it.price)}</div>

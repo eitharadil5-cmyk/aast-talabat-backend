@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { NavLink, Route, Routes, useLocation, Link } from "react-router-dom";
 import { useEffect } from "react";
 import { useAuth } from "./auth";
 import { useCart } from "./cart";
@@ -38,7 +38,7 @@ function useNav(): NavItem[] {
   }
   return [
     { to: "/", icon: "⌂", label: "Home", end: true },
-    { to: "/restaurants", icon: "🍽", label: "Restaurants" },
+    { to: "/restaurants", icon: "🍽", label: "How to Order" },
     { to: "/menus", icon: "▤", label: "Menus" },
     { to: "/cart", icon: "🛒", label: `Cart ${count}` },
     { to: "/profile", icon: "♙", label: "Profile" }
@@ -54,8 +54,13 @@ export default function App() {
     <>
       <header className="top">
         <div className="wrap">
-          <div className="row">
-            <NavLink to="/" className="brand">AAST <span>Talabat</span></NavLink>
+          <div className="row top-row">
+            <Link to="/" className="brand">AAST <span>Talabat</span></Link>
+            <nav className="top-links" aria-label="Quick navigation">
+              <NavLink to="/restaurants">How to Order</NavLink>
+              <NavLink to="/menus">Menus</NavLink>
+              <NavLink to="/cart">Cart</NavLink>
+            </nav>
             <div className="pill">Campus food &amp; essentials</div>
           </div>
         </div>

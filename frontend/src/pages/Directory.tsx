@@ -1,8 +1,9 @@
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAsync } from "../hooks";
-import { Head, Spinner, ErrorBox } from "../components/ui";
+import { Head, Spinner, ErrorBox, Empty } from "../components/ui";
 import { MenuGroups } from "../components/MenuGroups";
-import { logoFor } from "../format";
+import { displayRestaurantName, logoFor } from "../format";
 import type { MenuItem, Restaurant } from "../types";
 
 export default function Directory() {
@@ -14,28 +15,42 @@ export default function Directory() {
     return { restaurants: r.restaurants, items: m.menu_items };
   }, []);
 
+  const restaurants = data?.restaurants ?? [];
+
   return (
-    <>
-      <Head title="Explore the menus" sub="Take a look at what is cooking across campus. Browse meals and prices, then visit Restaurants to place an order." />
-      <div className="directory-intro"><span className="eyebrow">A LITTLE SOMETHING FOR EVERY CRAVING</span><h2>All your favourites, <span>one menu away.</span></h2><p>Browse each restaurant's menu and find what sounds good today.</p></div>
-      <div className="notice">MENU DIRECTORY · VIEW ONLY — to add items to your cart, open Restaurants and choose a restaurant.</div>
+    <div className="menus-page">
+      <Head title="Explore the menus" sub="Every campus favourite, with its menu and prices in one place." />
+      <section className="directory-intro">
+        <span className="eyebrow">A LITTLE SOMETHING FOR EVERY CRAVING</span>
+        <h2>All your favourites, <span>one menu away.</span></h2>
+        <p>Browse each restaurant's menu, compare dishes and find what sounds good today.</p>
+        <div className="directory-stats"><span>✦ Campus favourites</span><span>▤ Menus in one place</span><span>₤ Prices in EGP</span></div>
+      </section>
+      <div className="notice menu-readonly-note">MENU DIRECTORY · VIEW ONLY — open a restaurant to add meals to your cart.</div>
       {loading && <Spinner />}
       <ErrorBox message={error} onRetry={() => reload()} />
+      {data && restaurants.length === 0 && <Empty icon="🍽️" title="Menus are coming soon" text="There are no campus restaurant menus available right now." />}
       <div className="directory-grid">
-        {data?.restaurants.map((r) => {
-          const items = data.items.filter((i) => i.restaurant_id === r.id);
+        {restaurants.map((r) => {
+          const items = data!.items.filter((i) => i.restaurant_id === r.id);
+          const name = displayRestaurantName(r.name);
           return (
             <section className="card menu-restaurant-card" key={r.id}>
               <div className="menu-restaurant-heading">
-                <div className="logo">{logoFor(r.name, r.type)}</div>
-                <div><span className="eyebrow">{r.type === "pharmacy" ? "CAMPUS PHARMACY" : "CAMPUS RESTAURANT"}</span><h2>{r.name}</h2></div>
-                <span className="pill">VIEW ONLY</span>
+                <div className="logo">{logoFor(name, r.type)}</div>
+                <div className="menu-title-copy">
+                  <span className="eyebrow">{r.type === "pharmacy" ? "CAMPUS PHARMACY" : "CAMPUS RESTAURANT"}</span>
+                  <h2>{name}</h2>
+                  <span className="small">{items.length} menu items</span>
+                </div>
+                <span className="pill">MENU</span>
               </div>
               {items.length ? <MenuGroups items={items} headingClass="orange" /> : <div className="small">No items available right now.</div>}
+              <Link className="btn primary block menu-order-link" to={`/restaurants/${r.id}`}>Open {name} menu to order <span>→</span></Link>
             </section>
           );
         })}
       </div>
-    </>
+    </div>
   );
 }

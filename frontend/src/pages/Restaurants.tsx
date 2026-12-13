@@ -7,7 +7,7 @@ import { useCart } from "../cart";
 import { Head, Spinner, ErrorBox, Empty } from "../components/ui";
 import { RestaurantCard } from "../components/RestaurantCard";
 import { MenuGroups } from "../components/MenuGroups";
-import { logoFor } from "../format";
+import { displayRestaurantName, logoFor } from "../format";
 import type { MenuItem, Restaurant } from "../types";
 
 function MenuPanel({ restaurant }: { restaurant: Restaurant }) {
@@ -19,17 +19,18 @@ function MenuPanel({ restaurant }: { restaurant: Restaurant }) {
     () => api.get<{ menu_items: MenuItem[] }>(`/menu-items/restaurant/${restaurant.id}`).then((r) => r.menu_items),
     [restaurant.id]);
   const canOrder = user?.role !== "vendor";
+  const name = displayRestaurantName(restaurant.name);
 
   return (
-    <div className="section card">
-      <div className="row">
+    <section className="section card interactive-menu-panel">
+      <div className="interactive-menu-top">
         <div>
-          <div className="small orange">INTERACTIVE MENU</div>
-          <h2>{logoFor(restaurant.name, restaurant.type)} {restaurant.name}</h2>
+          <div className="small orange">YOUR SELECTED RESTAURANT</div>
+          <h2>{logoFor(name, restaurant.type)} {name}</h2>
+          <p>{restaurant.description}</p>
         </div>
-        <button className="btn" onClick={() => navigate("/restaurants")}>Back to restaurants</button>
+        <button className="btn" onClick={() => navigate("/restaurants")}>← All restaurants</button>
       </div>
-      <p>{restaurant.description}</p>
       {added && <div className="notice success" role="status">{added} added to your cart. <Link to="/cart" className="orange">Open cart</Link></div>}
       {loading && <Spinner />}
       <ErrorBox message={error} onRetry={() => reload()} />
@@ -42,7 +43,7 @@ function MenuPanel({ restaurant }: { restaurant: Restaurant }) {
           ) : undefined}
         />
       )}
-    </div>
+    </section>
   );
 }
 
@@ -57,8 +58,17 @@ export default function Restaurants() {
   const list = data?.filter((r) => filter === "all" || r.type === filter) ?? [];
 
   return (
-    <>
-      <Head title="Restaurants" sub="Choose a restaurant to open its interactive menu and add items to your cart." />
+    <div className="how-order-page">
+      <Head title="How to Order" sub="Choose a campus favourite, add your meals and collect your order at your selected pickup point." />
+      <section className="order-steps-strip">
+        <div><span>01</span><strong>Choose a restaurant</strong><small>Explore campus favourites</small></div>
+        <div><span>02</span><strong>Pick your meals</strong><small>Add dishes to your cart</small></div>
+        <div><span>03</span><strong>Pick up on campus</strong><small>Track your order progress</small></div>
+      </section>
+      <div className="section-heading">
+        <div><span className="section-kicker">YOUR CAMPUS FOOD SPOTS</span><h2>Choose where to <span>order from.</span></h2><p>Tap a restaurant to open its full interactive menu.</p></div>
+        <Link className="text-link" to="/menus">Browse all menus ↗</Link>
+      </div>
       {loading && <Spinner />}
       <ErrorBox message={error} onRetry={() => reload()} />
       {hasPharmacy && (
@@ -71,10 +81,10 @@ export default function Restaurants() {
         </div>
       )}
       {data && !data.length && <Empty icon="🍽️" title="No restaurants yet" text="Check back soon." />}
-      <div className="grid">{list.map((r) => <RestaurantCard key={r.id} r={r} active={r.id === id} />)}</div>
+      <div className="grid how-order-grid">{list.map((r) => <RestaurantCard key={r.id} r={r} active={r.id === id} />)}</div>
       {id && data && (selected
         ? <MenuPanel restaurant={selected} />
         : <div className="notice error">That restaurant was not found or is no longer available.</div>)}
-    </>
+    </div>
   );
 }

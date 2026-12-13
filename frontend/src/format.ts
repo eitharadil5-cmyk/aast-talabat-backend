@@ -27,12 +27,18 @@ export const formatDate = (iso: string) =>
 
 const LOGOS: Record<string, string> = {
   "oriental & western": "🥙",
+  "oriental & western restaurant": "🥙",
+  "kove": "🥗",
   "papa john's": "🍕",
   "tricycle burger": "🍔",
   fattouh: "🥞",
   jacu: "🍟",
   "stack'd": "🍔"
 };
+
+export function displayRestaurantName(name: string) {
+  return /^oriental\s*&\s*western(?:\s+restaurant)?$/i.test(name.trim()) ? "Kove" : name;
+}
 
 export function logoFor(name: string, type?: string) {
   return LOGOS[name.toLowerCase()] ?? (type === "pharmacy" ? "💊" : "🍽️");

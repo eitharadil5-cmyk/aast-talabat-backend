@@ -15,7 +15,7 @@ export default function Directory() {
     return { restaurants: r.restaurants, items: m.menu_items };
   }, []);
 
-  const restaurants = data?.restaurants.filter((r) => r.type === "restaurant") ?? [];
+  const restaurants = data?.restaurants ?? [];
 
   return (
     <div className="menus-page">
@@ -39,7 +39,7 @@ export default function Directory() {
               <div className="menu-restaurant-heading">
                 <div className="logo">{logoFor(name, r.type)}</div>
                 <div className="menu-title-copy">
-                  <span className="eyebrow">CAMPUS RESTAURANT</span>
+                  <span className="eyebrow">{r.type === "pharmacy" ? "CAMPUS PHARMACY" : "CAMPUS RESTAURANT"}</span>
                   <h2>{name}</h2>
                   <span className="small">{items.length} menu items</span>
                 </div>

@@ -72,7 +72,7 @@ export default function Home() {
             <span className="search-symbol">⌕</span>
             <input id="campus-food-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search restaurants or meals..." />
             {search && <button type="button" className="clear-search" onClick={() => setSearch("")} aria-label="Clear search">×</button>}
-            <a className="search-submit" href="#home-restaurants">Search</a>
+            <button type="button" className="search-submit" onClick={() => document.getElementById("home-restaurants")?.scrollIntoView({ behavior: "smooth" })}>Search</button>
           </label>
           <div className="hero-trust"><span>✧</span> Your campus favourites, all in one place</div>
         </div>

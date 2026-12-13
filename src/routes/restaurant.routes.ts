@@ -16,8 +16,18 @@ const restaurantSchema = z.object({
   is_active: z.boolean().optional()
 });
 
+async function normalizeLegacyRestaurantName() {
+  // Rename only the restaurant record. Its UUID and every menu item/price remain unchanged.
+  await pool.query(
+    `UPDATE restaurants
+     SET name = 'Kove'
+     WHERE lower(trim(name)) IN ('oriental & western restaurant', 'oriental & western')`
+  );
+}
+
 router.get("/", async (_req, res, next) => {
   try {
+    await normalizeLegacyRestaurantName();
     const result = await pool.query(
       `SELECT id, name, type, description, location, is_active, created_at
        FROM restaurants WHERE is_active = TRUE ORDER BY name`
@@ -30,6 +40,7 @@ router.get("/", async (_req, res, next) => {
 // Must be declared before "/:id" so "mine" is not parsed as an id.
 router.get("/mine", requireAuth, allowRoles("vendor"), async (_req, res, next) => {
   try {
+    await normalizeLegacyRestaurantName();
     const result = await pool.query(
       `SELECT id, name, type, description, location, is_active, created_at
        FROM restaurants WHERE owner_user_id = $1 ORDER BY created_at DESC`,
